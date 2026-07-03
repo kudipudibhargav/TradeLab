@@ -14,8 +14,6 @@ TradeLab is an enterprise-grade, real-time paper trading and strategy terminal. 
 
 ![TradeLab Terminal Banner](assets/screenshot.png)
 
-*(To display the screenshot you shared, save it as `screenshot.png` inside an `assets/` folder in the project root)*
-
 ---
 
 ## ⚡ Core Features
