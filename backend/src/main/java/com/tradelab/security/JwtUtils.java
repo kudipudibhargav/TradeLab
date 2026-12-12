@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 @Component
@@ -21,8 +22,29 @@ public class JwtUtils {
     @Value("${tradelab.jwt.expiration-ms}")
     private int jwtExpirationMs;
 
+    /**
+     * Resolves the signing key.
+     *
+     * The configured secret is expected to be Base64. If it is not decodable
+     * (for example because it contains characters outside the Base64 alphabet),
+     * we fall back to the raw UTF-8 bytes instead of throwing at token creation
+     * time - a malformed secret must never take the whole auth flow down.
+     */
     private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
+        byte[] keyBytes;
+        try {
+            keyBytes = Decoders.BASE64.decode(jwtSecret);
+        } catch (Exception e) {
+            logger.warn("tradelab.jwt.secret is not valid Base64 - falling back to raw UTF-8 bytes. "
+                    + "Please set a proper Base64 encoded 256-bit secret in production.");
+            keyBytes = jwtSecret.getBytes(StandardCharsets.UTF_8);
+        }
+
+        if (keyBytes.length < 32) {
+            logger.warn("tradelab.jwt.secret resolves to only {} bytes; HS256 expects at least 32. "
+                    + "Please configure a longer secret.", keyBytes.length);
+        }
+
         return Keys.hmacShaKeyFor(keyBytes);
     }
 

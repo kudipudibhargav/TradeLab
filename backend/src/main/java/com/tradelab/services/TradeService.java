@@ -9,6 +9,7 @@ import com.tradelab.repositories.*;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +17,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,7 +30,8 @@ public class TradeService {
     private final OrderRepository orderRepository;
     private final PositionRepository positionRepository;
     private final WalletRepository walletRepository;
-    private final RedisTemplate<String, Object> redisTemplate;
+    /** Optional - absent when tradelab.redis.enabled is not true. */
+    private final ObjectProvider<RedisTemplate<String, Object>> redisTemplateProvider;
     private final ObjectMapper objectMapper;
     private final PriceCacheService priceCacheService;
 
@@ -39,13 +40,27 @@ public class TradeService {
      */
     @Transactional
     public OrderResponse placeOrder(User user, OrderRequest request) {
+        if (request.quantity() == null || request.quantity().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Order quantity must be greater than zero.");
+        }
+        if (request.ticker() == null || request.ticker().isBlank()) {
+            throw new IllegalArgumentException("Order ticker is required.");
+        }
+        if (!"BUY".equalsIgnoreCase(request.side()) && !"SELL".equalsIgnoreCase(request.side())) {
+            throw new IllegalArgumentException("Order side must be BUY or SELL.");
+        }
+
+        boolean isMarketOrder = "MARKET".equalsIgnoreCase(request.type());
+
         // 1. Fetch current price if it's a MARKET order
         BigDecimal fillPrice = request.price();
-        if ("MARKET".equalsIgnoreCase(request.type())) {
+        if (isMarketOrder) {
             fillPrice = getCurrentPriceFromCache(request.ticker());
             if (fillPrice == null) {
                 throw new IllegalArgumentException("Market price unavailable for asset: " + request.ticker());
             }
+        } else if (fillPrice == null || fillPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("A trigger price is required for " + request.type() + " orders.");
         }
 
         // 2. Validate balance for BUY orders
@@ -54,7 +69,7 @@ public class TradeService {
 
         BigDecimal orderCost = request.quantity().multiply(fillPrice);
         if ("BUY".equalsIgnoreCase(request.side()) && wallet.getBalance().compareTo(orderCost) < 0) {
-            throw new IllegalArgumentException("Insufficient funds. Required: ₹" + orderCost + ", Available: ₹" + wallet.getBalance());
+            throw new IllegalArgumentException("Insufficient funds. Required: \u20b9" + orderCost + ", Available: \u20b9" + wallet.getBalance());
         }
 
         // 3. Validate holdings for SELL orders
@@ -74,7 +89,7 @@ public class TradeService {
                 .type(request.type().toUpperCase())
                 .quantity(request.quantity())
                 .price(fillPrice)
-                .status("MARKET".equalsIgnoreCase(request.type()) ? "FILLED" : "PENDING")
+                .status(isMarketOrder ? "FILLED" : "PENDING")
                 .timestamp(Instant.now())
                 .build();
 
@@ -100,6 +115,11 @@ public class TradeService {
         BigDecimal tradeVal = order.getQuantity().multiply(fillPrice);
 
         if ("BUY".equalsIgnoreCase(order.getSide())) {
+            // Re-check funds at fill time (a pending order may fill much later)
+            if (wallet.getBalance().compareTo(tradeVal) < 0) {
+                throw new IllegalStateException("Insufficient funds at fill time for order " + order.getId());
+            }
+
             // Deduct from wallet
             wallet.setBalance(wallet.getBalance().subtract(tradeVal));
             walletRepository.save(wallet);
@@ -138,6 +158,10 @@ public class TradeService {
                     .orElseThrow(() -> new IllegalStateException("Position missing during sell fill."));
 
             BigDecimal oldQty = position.getQuantity();
+            if (oldQty.compareTo(order.getQuantity()) < 0) {
+                throw new IllegalStateException("Position too small at fill time for order " + order.getId());
+            }
+
             BigDecimal newQty = oldQty.subtract(order.getQuantity());
 
             // Realized Profit = (Sell Price - Average Cost) * Quantity
@@ -147,8 +171,10 @@ public class TradeService {
             position.setRealizedPnL(position.getRealizedPnL().add(tradeGain));
 
             if (newQty.compareTo(BigDecimal.ZERO) == 0) {
-                // Closed position completely
+                // Closed position completely. Flush now so the follow-up read below
+                // (or the next transaction) sees a consistent state.
                 positionRepository.delete(position);
+                positionRepository.flush();
             } else {
                 position.setQuantity(newQty);
                 position.setTimestamp(Instant.now());
@@ -195,19 +221,24 @@ public class TradeService {
 
     private BigDecimal getCurrentPriceFromCache(String ticker) {
         List<AssetPrice> prices = null;
-        try {
-            Object cached = redisTemplate.opsForValue().get(REDIS_PRICES_KEY);
-            if (cached != null) {
-                if (cached instanceof List) {
-                    prices = objectMapper.convertValue(cached, new TypeReference<List<AssetPrice>>() {});
-                } else {
-                    prices = objectMapper.readValue(cached.toString(), new TypeReference<List<AssetPrice>>() {});
+
+        RedisTemplate<String, Object> redisTemplate = redisTemplateProvider.getIfAvailable();
+        if (redisTemplate != null) {
+            try {
+                Object cached = redisTemplate.opsForValue().get(REDIS_PRICES_KEY);
+                if (cached != null) {
+                    if (cached instanceof List) {
+                        prices = objectMapper.convertValue(cached, new TypeReference<List<AssetPrice>>() {});
+                    } else {
+                        prices = objectMapper.readValue(cached.toString(), new TypeReference<List<AssetPrice>>() {});
+                    }
                 }
+            } catch (Exception e) {
+                logger.warn("Failed to read price cache from Redis: {}", e.getMessage());
             }
-        } catch (Exception e) {
-            logger.warn("Failed to read price cache from Redis: {}", e.getMessage());
         }
 
+        // In-memory cache is the reliable fallback and is normally populated within 250ms of boot.
         if (prices == null || prices.isEmpty()) {
             prices = priceCacheService.getPrices();
         }
