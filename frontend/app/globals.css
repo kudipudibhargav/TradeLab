@@ -10,15 +10,64 @@
   --color-emerald-500: #10b981;
   --color-rose-400: #fb7185;
   --color-rose-500: #f43f5e;
-  
+
   --animate-marquee: marquee 40s linear infinite;
   --animate-marquee-slow: marquee 60s linear infinite;
   --animate-pulse-slow: pulse 6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  
+
   @keyframes marquee {
     0% { transform: translateX(0); }
     100% { transform: translateX(-50%); }
   }
+}
+
+/*
+ * Tailwind v4 only ships the shades it declares. The codebase uses a handful of
+ * off-scale shades (indigo-650, zinc-850, zinc-250, ...) plus a few non-standard
+ * spacing / scale / duration values that Tailwind 3 had as build errors but v4
+ * silently drops - which is why buttons rendered colourless and icons sizeless.
+ * Defining them in @theme makes every existing class in the components valid.
+ */
+@theme {
+  /* Off-scale indigo shades */
+  --color-indigo-150: #e0e7ff;
+  --color-indigo-650: #4938d6;
+  --color-indigo-750: #372bb5;
+  --color-indigo-850: #271d8a;
+
+  /* Off-scale zinc shades */
+  --color-zinc-150: #ececef;
+  --color-zinc-250: #dcdce1;
+  --color-zinc-350: #bcbcc4;
+  --color-zinc-450: #8e8e99;
+  --color-zinc-550: #62626e;
+  --color-zinc-650: #484851;
+  --color-zinc-750: #33333b;
+  --color-zinc-850: #202027;
+
+  /* Off-scale emerald / rose shades */
+  --color-emerald-650: #059669;
+  --color-rose-650: #e11d48;
+
+  /* Extra spacing units used across the components (w-4.5, h-9.5, ...) */
+  --spacing-4\.5: 1.125rem;
+  --spacing-9\.5: 2.375rem;
+  --spacing-13: 3.25rem;
+  --spacing-18: 4.5rem;
+
+  /* Non-standard border widths (border-3) */
+  --border-width-3: 3px;
+
+  /* Extra transition durations (duration-350, duration-450) */
+  --transition-duration-350: 350ms;
+  --transition-duration-450: 450ms;
+
+  /* Extra scale steps (active:scale-98) */
+  --scale-98: 0.98;
+  --scale-102: 1.02;
+
+  /* Extra blur step (backdrop-blur-xs) */
+  --blur-xs: 2px;
 }
 
 /* Custom Variant for Dark Mode Class in Tailwind v4 */

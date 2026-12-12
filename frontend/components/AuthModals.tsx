@@ -44,24 +44,30 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
       return;
     }
 
+    if (tab === "register" && password.length < 8) {
+      setValidationError("Password must be at least 8 characters.");
+      return;
+    }
+
     try {
       if (tab === "login") {
         await login({ email, password });
-        onClose();
-        // Reset fields
-        setEmail("");
-        setPassword("");
-      } else {
-        await register({ name, email, password });
-        // Automatically log user in upon successful sign up
-        await login({ email, password });
-        onClose();
         setName("");
         setEmail("");
         setPassword("");
+        onClose();
+      } else {
+        await register({ name, email, password });
+        // Only auto-login when the backend actually created the account; a failed
+        // registration throws above and never reaches this line.
+        await login({ email, password });
+        setName("");
+        setEmail("");
+        setPassword("");
+        onClose();
       }
     } catch (err) {
-      // Error is already set in the store
+      // Error text is already set in the store and rendered below.
     }
   };
 
@@ -91,16 +97,13 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Dark overlay */}
       <div
         className="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
         onClick={onClose}
       />
 
-      {/* Modal Container */}
-      <div className="relative w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl border border-zinc-200/50 dark:border-zinc-800/50 animate-[scaleUp_0.3s_cubic-bezier(0.16,1,0.3,1)] z-10">
-        
-        {/* Close Button */}
+      <div className="relative w-full max-w-md glass-panel rounded-3xl p-6 sm:p-8 shadow-2xl border border-zinc-200/50 dark:border-zinc-800/50 z-10">
+
         <button
           onClick={onClose}
           className="absolute top-4 right-4 p-2 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-900 transition-colors"
@@ -109,7 +112,6 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
           <X className="w-5 h-5" />
         </button>
 
-        {/* Logo Banner */}
         <div className="text-center mb-6">
           <span className="text-xl font-bold tracking-tight bg-gradient-to-r from-zinc-900 to-zinc-700 dark:from-white dark:to-zinc-300 bg-clip-text text-transparent">
             Trade<span className="text-indigo-500">Lab</span>
@@ -119,14 +121,13 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
           </p>
         </div>
 
-        {/* Tab switchers */}
         <div className="grid grid-cols-2 gap-2 bg-zinc-100 dark:bg-black/40 p-1.5 rounded-2xl mb-6">
           <button
             onClick={() => handleTabChange("login")}
             className={`py-2 rounded-xl text-xs font-bold transition-all duration-300 ${
               tab === "login"
-                ? "bg-indigo-650 dark:bg-indigo-500 text-white shadow-md shadow-indigo-600/10"
-                : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-850 dark:hover:text-white"
+                ? "bg-indigo-600 dark:bg-indigo-500 text-white shadow-md shadow-indigo-600/10"
+                : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-white"
             }`}
           >
             Sign In
@@ -135,15 +136,14 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
             onClick={() => handleTabChange("register")}
             className={`py-2 rounded-xl text-xs font-bold transition-all duration-300 ${
               tab === "register"
-                ? "bg-indigo-650 dark:bg-indigo-500 text-white shadow-md shadow-indigo-600/10"
-                : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-850 dark:hover:text-white"
+                ? "bg-indigo-600 dark:bg-indigo-500 text-white shadow-md shadow-indigo-600/10"
+                : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-white"
             }`}
           >
             Sign Up
           </button>
         </div>
 
-        {/* Error notifications */}
         {(validationError || error) && (
           <div className="flex items-start gap-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-500 rounded-2xl p-4 text-xs font-medium mb-5 leading-relaxed">
             <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -151,10 +151,8 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
           </div>
         )}
 
-        {/* Auth form */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          
-          {/* Name Field (Register only) */}
+
           {tab === "register" && (
             <div>
               <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
@@ -173,7 +171,6 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
             </div>
           )}
 
-          {/* Email Field */}
           <div>
             <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider block mb-1.5">
               Email Address
@@ -190,7 +187,6 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
             </div>
           </div>
 
-          {/* Password Field */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">
@@ -217,11 +213,10 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
             </div>
           </div>
 
-          {/* Submit CTA */}
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full flex items-center justify-center gap-1.5 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 dark:bg-indigo-50 dark:hover:bg-zinc-100 text-white dark:text-zinc-950 font-bold shadow-lg shadow-indigo-650/15 dark:shadow-white/5 active:scale-98 transition-all disabled:opacity-50 mt-2"
+            className="w-full flex items-center justify-center gap-1.5 py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 dark:bg-indigo-50 dark:hover:bg-zinc-100 text-white dark:text-zinc-950 font-bold shadow-lg shadow-indigo-600/15 dark:shadow-white/5 active:scale-98 transition-all disabled:opacity-50 mt-2"
           >
             {isLoading ? (
               <span className="w-5 h-5 border-2 border-current border-t-transparent rounded-full animate-spin" />
@@ -239,7 +234,6 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
           </button>
         </form>
 
-        {/* Divider */}
         <div className="relative my-5 text-center">
           <div className="absolute inset-0 flex items-center">
             <div className="w-full border-t border-zinc-200 dark:border-zinc-800/80" />
@@ -249,7 +243,6 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
           </span>
         </div>
 
-        {/* Quick Sandbox Login buttons */}
         <div className="flex flex-col gap-2.5">
           {tab === "login" && (
             <button
@@ -261,7 +254,6 @@ export default function AuthModals({ isOpen, onClose, initialTab = "login" }: Au
             </button>
           )}
 
-          {/* Google Authentication button */}
           <button
             onClick={handleGoogleLogin}
             type="button"
