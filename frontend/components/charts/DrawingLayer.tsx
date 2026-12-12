@@ -36,7 +36,7 @@ export default function DrawingLayer() {
 
   const handleMouseUp = () => {
     if (!isDrawing || !startPoint || !currentPoint) return;
-    
+
     // Calculate distance to verify if it was a real drag, not a simple click
     const dist = Math.hypot(currentPoint.x - startPoint.x, currentPoint.y - startPoint.y);
     if (dist > 0.005) {
@@ -44,18 +44,22 @@ export default function DrawingLayer() {
         id: Math.random().toString(36).substring(7),
         type: activeDrawingTool,
         points: [startPoint, currentPoint],
-        color: "rgb(99, 102, 241)", // Indigo stroke
+        color: "rgb(99, 102, 241)",
       };
       addDrawing(newDrawing);
     }
-    
+
     setIsDrawing(false);
     setStartPoint(null);
     setCurrentPoint(null);
   };
 
-  // Convert normalized coordinate back to absolute percentage string for SVG
-  const toPct = (val: number) => `${(val * 100).toFixed(2)}%`;
+  // Normalized coordinates need to be relative to the SVG viewBox, not percentages:
+  // percentage radii on <circle> and width/height on <rect> are resolved against the
+  // containing block in a way the browser handles inconsistently. Using a fixed
+  // viewBox and unit coordinates keeps drawings correctly positioned on resize.
+  const VB = 1000;
+  const toUnit = (val: number) => Number((val * VB).toFixed(2));
 
   return (
     <div
@@ -65,8 +69,12 @@ export default function DrawingLayer() {
       onMouseUp={handleMouseUp}
       className="absolute inset-0 z-30 cursor-crosshair select-none"
     >
-      <svg className="w-full h-full pointer-events-none">
-        {/* 1. Render all committed drawings */}
+      <svg
+        className="w-full h-full pointer-events-none"
+        viewBox={`0 0 ${VB} ${VB}`}
+        preserveAspectRatio="none"
+      >
+        {/* 1. Committed drawings */}
         {drawings.map((drawing) => {
           const p1 = drawing.points[0];
           const p2 = drawing.points[1];
@@ -75,12 +83,13 @@ export default function DrawingLayer() {
             return (
               <line
                 key={drawing.id}
-                x1={toPct(p1.x)}
-                y1={toPct(p1.y)}
-                x2={toPct(p2.x)}
-                y2={toPct(p2.y)}
+                x1={toUnit(p1.x)}
+                y1={toUnit(p1.y)}
+                x2={toUnit(p2.x)}
+                y2={toUnit(p2.y)}
                 stroke={drawing.color}
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 strokeLinecap="round"
               />
             );
@@ -89,17 +98,16 @@ export default function DrawingLayer() {
           if (drawing.type === "rectangle") {
             const x = Math.min(p1.x, p2.x);
             const y = Math.min(p1.y, p2.y);
-            const w = Math.abs(p1.x - p2.x);
-            const h = Math.abs(p1.y - p2.y);
             return (
               <rect
                 key={drawing.id}
-                x={toPct(x)}
-                y={toPct(y)}
-                width={toPct(w)}
-                height={toPct(h)}
+                x={toUnit(x)}
+                y={toUnit(y)}
+                width={toUnit(Math.abs(p1.x - p2.x))}
+                height={toUnit(Math.abs(p1.y - p2.y))}
                 stroke={drawing.color}
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 fill="rgba(99, 102, 241, 0.05)"
                 rx="2"
               />
@@ -107,20 +115,17 @@ export default function DrawingLayer() {
           }
 
           if (drawing.type === "circle") {
-            const cx = p1.x;
-            const cy = p1.y;
-            // Radius calculation relative to average diagonal dimensions
-            const dx = Math.abs(p1.x - p2.x);
-            const dy = Math.abs(p1.y - p2.y);
-            const r = Math.hypot(dx, dy);
+            const r = Math.hypot(p1.x - p2.x, p1.y - p2.y);
             return (
-              <circle
+              <ellipse
                 key={drawing.id}
-                cx={toPct(cx)}
-                cy={toPct(cy)}
-                r={toPct(r)}
+                cx={toUnit(p1.x)}
+                cy={toUnit(p1.y)}
+                rx={toUnit(r)}
+                ry={toUnit(r)}
                 stroke={drawing.color}
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 fill="rgba(99, 102, 241, 0.05)"
               />
             );
@@ -129,40 +134,43 @@ export default function DrawingLayer() {
           return null;
         })}
 
-        {/* 2. Render active drawing preview */}
+        {/* 2. Live preview of the drawing in progress */}
         {isDrawing && startPoint && currentPoint && (
           <>
             {activeDrawingTool === "trendline" && (
               <line
-                x1={toPct(startPoint.x)}
-                y1={toPct(startPoint.y)}
-                x2={toPct(currentPoint.x)}
-                y2={toPct(currentPoint.y)}
+                x1={toUnit(startPoint.x)}
+                y1={toUnit(startPoint.y)}
+                x2={toUnit(currentPoint.x)}
+                y2={toUnit(currentPoint.y)}
                 stroke="rgb(99, 102, 241)"
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray="4,4"
               />
             )}
             {activeDrawingTool === "rectangle" && (
               <rect
-                x={toPct(Math.min(startPoint.x, currentPoint.x))}
-                y={toPct(Math.min(startPoint.y, currentPoint.y))}
-                width={toPct(Math.abs(startPoint.x - currentPoint.x))}
-                height={toPct(Math.abs(startPoint.y - currentPoint.y))}
+                x={toUnit(Math.min(startPoint.x, currentPoint.x))}
+                y={toUnit(Math.min(startPoint.y, currentPoint.y))}
+                width={toUnit(Math.abs(startPoint.x - currentPoint.x))}
+                height={toUnit(Math.abs(startPoint.y - currentPoint.y))}
                 stroke="rgb(99, 102, 241)"
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray="4,4"
                 fill="rgba(99, 102, 241, 0.02)"
-                rx="2"
               />
             )}
             {activeDrawingTool === "circle" && (
-              <circle
-                cx={toPct(startPoint.x)}
-                cy={toPct(startPoint.y)}
-                r={toPct(Math.hypot(startPoint.x - currentPoint.x, startPoint.y - currentPoint.y))}
+              <ellipse
+                cx={toUnit(startPoint.x)}
+                cy={toUnit(startPoint.y)}
+                rx={toUnit(Math.hypot(startPoint.x - currentPoint.x, startPoint.y - currentPoint.y))}
+                ry={toUnit(Math.hypot(startPoint.x - currentPoint.x, startPoint.y - currentPoint.y))}
                 stroke="rgb(99, 102, 241)"
                 strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
                 strokeDasharray="4,4"
                 fill="rgba(99, 102, 241, 0.02)"
               />

@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,7 +16,6 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
@@ -28,7 +28,8 @@ public class MarketSimulatorService implements InitializingBean {
     private static final String REDIS_PRICES_KEY = "market:prices";
 
     private final MarketWebSocketHandler webSocketHandler;
-    private final RedisTemplate<String, Object> redisTemplate;
+    /** Optional - absent when tradelab.redis.enabled is not true. */
+    private final ObjectProvider<RedisTemplate<String, Object>> redisTemplateProvider;
     private final ObjectMapper objectMapper;
     private final MatchingEngine matchingEngine;
     private final PriceCacheService priceCacheService;
@@ -44,19 +45,19 @@ public class MarketSimulatorService implements InitializingBean {
     private void initializeAssets() {
         // Initial setup for the 15 assets in the PRD
         activePrices.clear();
-        
+
         // Indian Indices
-        activePrices.add(createAsset("nifty", "NIFTY 50", "indian", "NIFTY", 23512.45, 0.82, "₹18,450 Cr", 2, "₹"));
-        activePrices.add(createAsset("banknifty", "BANK NIFTY", "indian", "BANKNIFTY", 51220.10, 1.24, "₹12,890 Cr", 2, "₹"));
-        activePrices.add(createAsset("sensex", "SENSEX", "indian", "SENSEX", 77310.80, 0.76, "₹3,420 Cr", 2, "₹"));
-        activePrices.add(createAsset("finnifty", "FIN NIFTY", "indian", "FINNIFTY", 23150.35, -0.15, "₹6,150 Cr", 2, "₹"));
-        activePrices.add(createAsset("midcap", "MIDCAP 50", "indian", "MIDCAP", 12430.60, 0.94, "₹1,850 Cr", 2, "₹"));
+        activePrices.add(createAsset("nifty", "NIFTY 50", "indian", "NIFTY", 23512.45, 0.82, "\u20b918,450 Cr", 2, "\u20b9"));
+        activePrices.add(createAsset("banknifty", "BANK NIFTY", "indian", "BANKNIFTY", 51220.10, 1.24, "\u20b912,890 Cr", 2, "\u20b9"));
+        activePrices.add(createAsset("sensex", "SENSEX", "indian", "SENSEX", 77310.80, 0.76, "\u20b93,420 Cr", 2, "\u20b9"));
+        activePrices.add(createAsset("finnifty", "FIN NIFTY", "indian", "FINNIFTY", 23150.35, -0.15, "\u20b96,150 Cr", 2, "\u20b9"));
+        activePrices.add(createAsset("midcap", "MIDCAP 50", "indian", "MIDCAP", 12430.60, 0.94, "\u20b91,850 Cr", 2, "\u20b9"));
 
         // Forex
-        activePrices.add(createAsset("usdinr", "USD/INR", "forex", "USDINR", 83.54, 0.05, "$8.4B", 4, "₹"));
-        activePrices.add(createAsset("eurinr", "EUR/INR", "forex", "EURINR", 89.32, -0.12, "$5.1B", 4, "₹"));
-        activePrices.add(createAsset("gbpinr", "GBP/INR", "forex", "GBPINR", 105.74, 0.22, "$3.9B", 4, "₹"));
-        activePrices.add(createAsset("jpyinr", "JPY/INR", "forex", "JPYINR", 0.5234, -0.45, "$1.2B", 4, "₹"));
+        activePrices.add(createAsset("usdinr", "USD/INR", "forex", "USDINR", 83.54, 0.05, "$8.4B", 4, "\u20b9"));
+        activePrices.add(createAsset("eurinr", "EUR/INR", "forex", "EURINR", 89.32, -0.12, "$5.1B", 4, "\u20b9"));
+        activePrices.add(createAsset("gbpinr", "GBP/INR", "forex", "GBPINR", 105.74, 0.22, "$3.9B", 4, "\u20b9"));
+        activePrices.add(createAsset("jpyinr", "JPY/INR", "forex", "JPYINR", 0.5234, -0.45, "$1.2B", 4, "\u20b9"));
 
         // Crypto
         activePrices.add(createAsset("btc", "Bitcoin", "crypto", "BTC", 61245.0, 3.42, "$28.4B", 2, "$"));
@@ -71,8 +72,8 @@ public class MarketSimulatorService implements InitializingBean {
 
     private AssetPrice createAsset(String id, String name, String category, String ticker, double basePrice, double change, String volume, int decimals, String symbol) {
         BigDecimal bdPrice = BigDecimal.valueOf(basePrice);
-        
-        // Generate a mock initial sparkline curve of 10 points
+
+        // Generate a mock initial sparkline curve
         List<BigDecimal> sparkline = new ArrayList<>();
         double current = basePrice;
         for (int i = 0; i < 15; i++) {
@@ -127,25 +128,33 @@ public class MarketSimulatorService implements InitializingBean {
             activePrices.set(targetIdx, updated);
         }
 
-        // Match limit/stop orders against the newly ticked prices
-        matchingEngine.matchPendingOrders(activePrices);
+        // Match limit/stop orders against the newly ticked prices.
+        // Never let a matching failure kill the scheduled tick.
+        try {
+            matchingEngine.matchPendingOrders(List.copyOf(activePrices));
+        } catch (Exception e) {
+            logger.error("Matching engine pass failed: {}", e.getMessage());
+        }
 
         saveAndBroadcast();
     }
 
     private void saveAndBroadcast() {
         try {
-            // Cache in memory fallback
+            // In-memory cache is the reliable layer (used for order fills)
             priceCacheService.cachePrices(activePrices);
 
             // 1. Serialize to JSON
             String json = objectMapper.writeValueAsString(activePrices);
 
-            // 2. Cache in Redis
-            try {
-                redisTemplate.opsForValue().set(REDIS_PRICES_KEY, activePrices);
-            } catch (Exception re) {
-                // Suppress Redis connection logs to avoid log spam
+            // 2. Optionally mirror into Redis when it is enabled AND reachable
+            RedisTemplate<String, Object> redisTemplate = redisTemplateProvider.getIfAvailable();
+            if (redisTemplate != null) {
+                try {
+                    redisTemplate.opsForValue().set(REDIS_PRICES_KEY, activePrices);
+                } catch (Exception re) {
+                    // Suppress Redis connection logs to avoid log spam
+                }
             }
 
             // 3. Broadcast to all active WebSocket sessions

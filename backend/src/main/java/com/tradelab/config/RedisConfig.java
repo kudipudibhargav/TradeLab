@@ -1,6 +1,7 @@
 package com.tradelab.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -16,7 +17,14 @@ public class RedisConfig {
         return new ObjectMapper();
     }
 
+    /**
+     * Only created when Redis is actually enabled. The application works without it:
+     * MarketSimulatorService/TradeService fall back to the in-memory PriceCacheService.
+     *
+     * Enable with: tradelab.redis.enabled=true (and a reachable Redis instance).
+     */
     @Bean
+    @ConditionalOnProperty(name = "tradelab.redis.enabled", havingValue = "true")
     public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory connectionFactory) {
         RedisTemplate<String, Object> template = new RedisTemplate<>();
         template.setConnectionFactory(connectionFactory);

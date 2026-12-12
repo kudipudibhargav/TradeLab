@@ -1,3 +1,5 @@
+"use client";
+
 import { create } from "zustand";
 import apiClient from "@/services/apiClient";
 
@@ -12,8 +14,8 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  login: (credentials: { email: string; password: String }) => Promise<void>;
-  register: (credentials: { name: string; email: string; password: String }) => Promise<void>;
+  login: (credentials: { email: string; password: string }) => Promise<void>;
+  register: (credentials: { name: string; email: string; password: string }) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   initializeAuth: () => void;
@@ -21,9 +23,13 @@ interface AuthState {
   clearError: () => void;
 }
 
+/** Avoid registering the logout listener more than once per page load. */
+let authLogoutListenerAttached = false;
+
 export const useAuthStore = create<AuthState>((set, get) => {
-  // Listen to global logout event dispatched by axios interceptor
-  if (typeof window !== "undefined") {
+  // Listen to global logout event dispatched by the axios interceptor
+  if (typeof window !== "undefined" && !authLogoutListenerAttached) {
+    authLogoutListenerAttached = true;
     window.addEventListener("auth-logout", () => {
       set({ user: null, isAuthenticated: false, error: "Session expired. Please log in again." });
     });
@@ -130,7 +136,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       try {
         await apiClient.post("/auth/logout");
       } catch (err) {
-        // Continue logout even if server call fails
+        // Continue logout even if the server call fails
       } finally {
         if (typeof window !== "undefined") {
           localStorage.removeItem("accessToken");

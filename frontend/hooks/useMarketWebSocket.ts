@@ -1,26 +1,72 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import { useMarketStore } from "@/store/marketStore";
+
+/**
+ * WebSocket URL for the market feed.
+ *
+ * Derived from NEXT_PUBLIC_API_BASE_URL so a deployed frontend does not try to
+ * open ws://localhost:8080 from a user's browser.
+ */
+function resolveWsUrl(): string {
+  const explicit = process.env.NEXT_PUBLIC_WS_URL;
+  if (explicit) return explicit;
+
+  const apiBase =
+    process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8080";
+
+  if (typeof window !== "undefined" && window.location.protocol === "https:") {
+    // Upgrading an http:// API base to wss when the page itself is https
+    return apiBase.replace(/^https:/, "wss:").replace(/^http:/, "wss:") + "/ws/market";
+  }
+
+  return apiBase.replace(/^http:/, "ws:").replace(/^https:/, "wss:") + "/ws/market";
+}
 
 export function useMarketWebSocket() {
   const socketRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const reconnectDelayRef = useRef(1000); // Start with 1s reconnect delay
-  
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectDelayRef = useRef(1000);
+  const isUnmountedRef = useRef(false);
+
   const { updatePrices, setConnected } = useMarketStore();
 
-  const connect = () => {
-    if (socketRef.current?.readyState === WebSocket.OPEN) return;
+  const scheduleReconnect = useCallback(() => {
+    if (isUnmountedRef.current) return;
+    if (reconnectTimeoutRef.current) return;
 
-    const wsUrl = "ws://localhost:8080/ws/market";
-    const ws = new WebSocket(wsUrl);
+    const delay = reconnectDelayRef.current;
+
+    reconnectTimeoutRef.current = setTimeout(() => {
+      reconnectTimeoutRef.current = null;
+      reconnectDelayRef.current = Math.min(reconnectDelayRef.current * 1.5, 30000);
+      connectRef.current();
+    }, delay);
+  }, []);
+
+  const connect = useCallback(() => {
+    if (isUnmountedRef.current) return;
+    if (socketRef.current?.readyState === WebSocket.OPEN) return;
+    if (socketRef.current?.readyState === WebSocket.CONNECTING) return;
+
+    // Avoid stacking sockets if a previous one is still open
+    if (socketRef.current) {
+      socketRef.current.onclose = null;
+      socketRef.current.onerror = null;
+      socketRef.current.close();
+    }
+
+    const ws = new WebSocket(resolveWsUrl());
     socketRef.current = ws;
 
     ws.onopen = () => {
-      console.log("WebSocket connected to market feed.");
+      if (isUnmountedRef.current) {
+        ws.close();
+        return;
+      }
       setConnected(true);
-      reconnectDelayRef.current = 1000; // Reset delay on successful connection
+      reconnectDelayRef.current = 1000;
     };
 
     ws.onmessage = (event) => {
@@ -34,46 +80,44 @@ export function useMarketWebSocket() {
       }
     };
 
-    ws.onclose = (event) => {
-      console.log(`WebSocket disconnected: ${event.reason} (Code: ${event.code})`);
+    ws.onclose = () => {
       setConnected(false);
-      scheduleReconnect();
+      if (!isUnmountedRef.current) {
+        scheduleReconnect();
+      }
     };
 
-    ws.onerror = (error) => {
-      console.error("WebSocket encountered an error:", error);
-      ws.close();
+    ws.onerror = () => {
+      // Do NOT call ws.close() here: that fires onclose, which already schedules
+      // the reconnect. Calling it here was what produced the double reconnect loop.
+      setConnected(false);
     };
-  };
+  }, [setConnected, scheduleReconnect, updatePrices]);
 
-  const scheduleReconnect = () => {
-    if (reconnectTimeoutRef.current) return;
-
-    const delay = reconnectDelayRef.current;
-    console.log(`Scheduling reconnect in ${delay}ms`);
-
-    reconnectTimeoutRef.current = setTimeout(() => {
-      reconnectTimeoutRef.current = null;
-      // Exponential backoff capped at 30 seconds
-      reconnectDelayRef.current = Math.min(reconnectDelayRef.current * 1.5, 30000);
-      connect();
-    }, delay);
-  };
+  // Keep a stable reference for the timeout callback without re-creating it
+  const connectRef = useRef(connect);
+  useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
 
   useEffect(() => {
+    isUnmountedRef.current = false;
     connect();
 
     return () => {
-      // Clean up connections on unmount
+      isUnmountedRef.current = true;
       if (socketRef.current) {
-        socketRef.current.onclose = null; // Prevent reconnect on intentional close
+        socketRef.current.onclose = null;
+        socketRef.current.onerror = null;
         socketRef.current.close();
+        socketRef.current = null;
       }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
     };
-  }, []);
+  }, [connect]);
 
   return null;
 }

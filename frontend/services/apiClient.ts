@@ -1,11 +1,22 @@
 import axios from "axios";
 
+/**
+ * Base URL for the backend.
+ *
+ * Defaults to localhost for development and can be pointed at a deployed API with
+ * NEXT_PUBLIC_API_BASE_URL - previously this was hardcoded, so a production build
+ * silently tried to call the developer's localhost.
+ */
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8080";
+
 const apiClient = axios.create({
-  baseURL: "http://localhost:8080/api",
+  baseURL: `${API_BASE_URL}/api`,
   headers: {
     "Content-Type": "application/json",
   },
   withCredentials: true, // Send HttpOnly refresh token cookie
+  timeout: 15000,
 });
 
 // Request Interceptor: Inject Access Token if present
@@ -44,6 +55,7 @@ apiClient.interceptors.response.use(
 
     // Guard against infinite loop if auth endpoints themselves return 401/403
     if (
+      !originalRequest ||
       originalRequest.url?.includes("/auth/refresh") ||
       originalRequest.url?.includes("/auth/login") ||
       originalRequest.url?.includes("/auth/register") ||
@@ -68,15 +80,15 @@ apiClient.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        // Send request to rotation refresh endpoint
+        // Use a dedicated instance so this call cannot re-enter the interceptor.
         const response = await axios.post(
-          "http://localhost:8080/api/auth/refresh",
+          `${API_BASE_URL}/api/auth/refresh`,
           {},
           { withCredentials: true }
         );
 
         const { accessToken } = response.data;
-        if (typeof window !== "undefined") {
+        if (typeof window !== "undefined" && accessToken) {
           localStorage.setItem("accessToken", accessToken);
         }
 
@@ -87,11 +99,10 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        // Clear local storage and redirect to login if refresh fails
+        // Clear local storage and notify the auth store if refresh fails
         if (typeof window !== "undefined") {
           localStorage.removeItem("accessToken");
           localStorage.removeItem("user");
-          // Dispatch a custom event to notify auth store
           window.dispatchEvent(new Event("auth-logout"));
         }
         return Promise.reject(refreshError);

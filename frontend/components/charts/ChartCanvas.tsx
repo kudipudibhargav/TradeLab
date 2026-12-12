@@ -19,9 +19,11 @@ interface Candle {
 
 interface ChartCanvasProps {
   candles: Candle[];
+  /** Passed from the parent so the canvas repaints when the theme flips. */
+  theme?: "light" | "dark";
 }
 
-export default function ChartCanvas({ candles }: ChartCanvasProps) {
+export default function ChartCanvas({ candles, theme = "dark" }: ChartCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { chartType, showEMA, showSMA, showBollinger } = useChartStore();
 
@@ -37,9 +39,11 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
     const rect = canvas.getBoundingClientRect();
     const width = rect.width;
     const height = rect.height;
+    if (width === 0 || height === 0) return;
+
     canvas.width = width * dpr;
     canvas.height = height * dpr;
-    ctx.scale(dpr, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Padding inside canvas
     const paddingLeft = 15;
@@ -76,7 +80,7 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
 
     // Coordinate conversion helpers
     const getX = (idx: number) => {
-      const step = chartWidth / (candles.length - 1);
+      const step = chartWidth / Math.max(candles.length - 1, 1);
       return paddingLeft + idx * step;
     };
 
@@ -84,11 +88,10 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
       return paddingTop + chartHeight - ((price - minPrice) / finalDiff) * chartHeight;
     };
 
-    // Determine theme (light/dark)
-    const isDark = document.documentElement.classList.contains("dark");
+    // Theme is passed in from the parent (see theme prop)
+    const isDark = theme === "dark";
     const colors = {
       grid: isDark ? "rgba(255, 255, 255, 0.03)" : "rgba(0, 0, 0, 0.035)",
-      axis: isDark ? "rgba(255, 255, 255, 0.15)" : "rgba(0, 0, 0, 0.2)",
       text: isDark ? "rgba(255, 255, 255, 0.4)" : "rgba(0, 0, 0, 0.5)",
       green: "rgb(16, 185, 129)",
       red: "rgb(244, 63, 94)",
@@ -110,14 +113,16 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
       const price = minPrice + (i / gridLines) * finalDiff;
       const y = getY(price);
 
-      // Draw Grid Line
       ctx.beginPath();
       ctx.moveTo(paddingLeft, y);
       ctx.lineTo(width - paddingRight, y);
       ctx.stroke();
 
-      // Draw Price Label on right axis
-      ctx.fillText(price.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 }), width - paddingRight + 5, y + 3);
+      ctx.fillText(
+        price.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 2 }),
+        width - paddingRight + 5,
+        y + 3
+      );
     }
 
     // 3. Draw Volume bars (rendered in background)
@@ -125,7 +130,7 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
     candles.forEach((candle, idx) => {
       const x = getX(idx);
       const isUp = candle.close >= candle.open;
-      const barHeight = (candle.volume / maxVolume) * (chartHeight * 0.25); // Max 25% height
+      const barHeight = (candle.volume / maxVolume) * (chartHeight * 0.25);
       const y = paddingTop + chartHeight - barHeight;
 
       ctx.fillStyle = isUp ? colors.greenFill : colors.redFill;
@@ -134,15 +139,19 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
 
     // 4. Draw Bollinger Bands Overlay
     if (showBollinger) {
-      // Draw Bands Fill
       ctx.fillStyle = "rgba(99, 102, 241, 0.02)";
       ctx.beginPath();
+      let bandStarted = false;
       candles.forEach((c, idx) => {
         if (c.bbUpper !== undefined && c.bbUpper !== null) {
           const x = getX(idx);
           const y = getY(c.bbUpper);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+          if (!bandStarted) {
+            ctx.moveTo(x, y);
+            bandStarted = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
         }
       });
       for (let i = candles.length - 1; i >= 0; i--) {
@@ -154,38 +163,47 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
       ctx.closePath();
       ctx.fill();
 
-      // Draw Upper Band line
+      // Upper Band
       ctx.strokeStyle = "rgba(99, 102, 241, 0.4)";
       ctx.lineWidth = 1;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
+      bandStarted = false;
       candles.forEach((c, idx) => {
         if (c.bbUpper !== undefined && c.bbUpper !== null) {
           const x = getX(idx);
           const y = getY(c.bbUpper);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+          if (!bandStarted) {
+            ctx.moveTo(x, y);
+            bandStarted = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
         }
       });
       ctx.stroke();
 
-      // Draw Lower Band line
+      // Lower Band
       ctx.beginPath();
+      bandStarted = false;
       candles.forEach((c, idx) => {
         if (c.bbLower !== undefined && c.bbLower !== null) {
           const x = getX(idx);
           const y = getY(c.bbLower);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
+          if (!bandStarted) {
+            ctx.moveTo(x, y);
+            bandStarted = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
         }
       });
       ctx.stroke();
-      ctx.setLineDash([]); // Reset
+      ctx.setLineDash([]);
     }
 
     // 5. Draw Primary Chart (Candles, Line, or Area)
     if (chartType === "candle") {
-      // Draw Candlesticks
       candles.forEach((candle, idx) => {
         const x = getX(idx);
         const yOpen = getY(candle.open);
@@ -198,19 +216,18 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
         ctx.fillStyle = isUp ? colors.green : colors.red;
         ctx.lineWidth = 1.25;
 
-        // Draw wick
+        // Wick
         ctx.beginPath();
         ctx.moveTo(x, yHigh);
         ctx.lineTo(x, yLow);
         ctx.stroke();
 
-        // Draw body
+        // Body
         const rectWidth = 7;
         const rectHeight = Math.max(1.5, Math.abs(yOpen - yClose));
         ctx.fillRect(x - rectWidth / 2, Math.min(yOpen, yClose), rectWidth, rectHeight);
       });
     } else if (chartType === "line") {
-      // Draw Line Chart
       ctx.strokeStyle = colors.lineColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -222,7 +239,25 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
       });
       ctx.stroke();
     } else if (chartType === "area") {
-      // Draw Area Outline
+      // Build the closed path ONCE, then stroke and fill it.
+      ctx.beginPath();
+      candles.forEach((candle, idx) => {
+        const x = getX(idx);
+        const y = getY(candle.close);
+        if (idx === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.lineTo(getX(candles.length - 1), paddingTop + chartHeight);
+      ctx.lineTo(getX(0), paddingTop + chartHeight);
+      ctx.closePath();
+
+      const grad = ctx.createLinearGradient(0, paddingTop, 0, paddingTop + chartHeight);
+      grad.addColorStop(0, colors.areaGradStart);
+      grad.addColorStop(1, colors.areaGradEnd);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Stroke the top edge only, via a separate open path.
       ctx.strokeStyle = colors.lineColor;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -233,21 +268,11 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
         else ctx.lineTo(x, y);
       });
       ctx.stroke();
-
-      // Draw Area Fill
-      const grad = ctx.createLinearGradient(0, paddingTop, 0, paddingTop + chartHeight);
-      grad.addColorStop(0, colors.areaGradStart);
-      grad.addColorStop(1, colors.areaGradEnd);
-      ctx.fillStyle = grad;
-      ctx.lineTo(getX(candles.length - 1), paddingTop + chartHeight);
-      ctx.lineTo(getX(0), paddingTop + chartHeight);
-      ctx.closePath();
-      ctx.fill();
     }
 
     // 6. Draw EMA Overlay
     if (showEMA) {
-      ctx.strokeStyle = "#f59e0b"; // Amber color
+      ctx.strokeStyle = "#f59e0b"; // Amber
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       let first = true;
@@ -268,7 +293,7 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
 
     // 7. Draw SMA Overlay
     if (showSMA) {
-      ctx.strokeStyle = "#3b82f6"; // Blue color
+      ctx.strokeStyle = "#3b82f6"; // Blue
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       let first = true;
@@ -286,8 +311,7 @@ export default function ChartCanvas({ candles }: ChartCanvasProps) {
       });
       ctx.stroke();
     }
-
-  }, [candles, chartType, showEMA, showSMA, showBollinger]);
+  }, [candles, chartType, showEMA, showSMA, showBollinger, theme]);
 
   return <canvas ref={canvasRef} className="w-full h-full block" />;
 }

@@ -19,6 +19,7 @@ import {
 import ChartCanvas from "./charts/ChartCanvas";
 import RsiPanel from "./charts/RsiPanel";
 import DrawingLayer from "./charts/DrawingLayer";
+import { useResolvedTheme } from "@/hooks/useResolvedTheme";
 
 interface Candle {
   timestamp: string;
@@ -79,6 +80,9 @@ export default function ChartsPreview() {
   // Replay Mode central state link
   const { isReplayActive, replayCandles, replayIndex } = useReplayStore();
 
+  // Canvas colours must follow the active theme
+  const theme = useResolvedTheme();
+
   const [candles, setCandles] = useState<Candle[]>(FALLBACK_CANDLES);
   const [orderType, setOrderType] = useState<"buy" | "sell">("buy");
   const [quantity, setQuantity] = useState(50);
@@ -97,7 +101,7 @@ export default function ChartsPreview() {
         const response = await apiClient.get(`/charts/history`, {
           params: { ticker: activeAsset, timeframe },
         });
-        
+
         // Map DTOs to local candle shape
         const mapped: Candle[] = response.data.map((c: any) => ({
           timestamp: c.timestamp,
@@ -113,9 +117,9 @@ export default function ChartsPreview() {
           bbLower: c.bbLower ? Number(c.bbLower) : undefined,
           rsi: c.rsi ? Number(c.rsi) : undefined,
         }));
-        
+
         setCandles(mapped);
-        
+
         // Initialize trigger price value
         if (mapped.length > 0) {
           setTriggerPrice(mapped[mapped.length - 1].close);
@@ -181,7 +185,7 @@ export default function ChartsPreview() {
     ? (replayCandles.slice(0, replayIndex) as Candle[])
     : candles;
 
-  const activeAssetSymbol = activeAsset === "BTC" || activeAsset === "SOL" ? "$" : "₹";
+  const activeAssetSymbol = activeAsset === "BTC" || activeAsset === "SOL" ? "$" : "\u20b9";
   const activeCandlePrice = activeCandlesToRender.length > 0 ? activeCandlesToRender[activeCandlesToRender.length - 1].close : 0;
 
   // Handle Order Submit
@@ -215,7 +219,7 @@ export default function ChartsPreview() {
   return (
     <section id="charts" className="py-24 relative overflow-hidden bg-white dark:bg-zinc-950/20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
+
         {/* Section Title */}
         <div className="text-center max-w-3xl mx-auto mb-16">
           <h2 className="text-xs font-bold uppercase tracking-widest text-indigo-600 dark:text-indigo-400 mb-3">
@@ -231,7 +235,7 @@ export default function ChartsPreview() {
 
         {/* Dashboard Frame */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 glass-panel p-4 sm:p-6 rounded-3xl shadow-2xl relative border border-zinc-200/60 dark:border-zinc-800/50">
-          
+
           {/* 1. Left Drawing Toolbar */}
           <div className="lg:col-span-1 flex lg:flex-col items-center justify-center lg:justify-start gap-3 border-r border-zinc-200 dark:border-zinc-800/80 pr-0 lg:pr-4 pb-4 lg:pb-0">
             <span className="hidden lg:block text-[8px] font-bold tracking-widest uppercase text-zinc-400 font-mono mb-2">
@@ -254,7 +258,7 @@ export default function ChartsPreview() {
                 </button>
               );
             })}
-            
+
             <div className="w-px h-6 lg:w-6 lg:h-px bg-zinc-200 dark:bg-zinc-800/80 my-1" />
 
             {/* Clear button */}
@@ -269,17 +273,17 @@ export default function ChartsPreview() {
 
           {/* 2. Main Terminal Panel */}
           <div className="lg:col-span-8 flex flex-col gap-4">
-            
+
             {/* Top Toolbar */}
             <div className="flex flex-wrap items-center justify-between border-b border-zinc-200 dark:border-zinc-800/80 pb-3.5 gap-3 select-none">
-              
+
               {/* Asset and Timeframes selection */}
               <div className="flex items-center gap-2.5">
                 <select
                   value={activeAsset}
                   onChange={(e) => setActiveAsset(e.target.value)}
                   disabled={isReplayActive}
-                  className="bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-850 px-3 py-1.5 rounded-xl text-xs font-bold focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50"
+                  className="bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 rounded-xl text-xs font-bold focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50"
                 >
                   <option value="NIFTY">NIFTY 50</option>
                   <option value="BANKNIFTY">BANK NIFTY</option>
@@ -292,7 +296,7 @@ export default function ChartsPreview() {
                 <div className="h-4 w-px bg-zinc-200 dark:bg-zinc-800" />
 
                 {/* Timeframe selector */}
-                <div className="flex bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-850 p-0.5 rounded-xl">
+                <div className="flex bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-800 p-0.5 rounded-xl">
                   {(["1m", "5m", "15m", "1h", "1d"] as const).map((tf) => (
                     <button
                       key={tf}
@@ -300,7 +304,7 @@ export default function ChartsPreview() {
                       disabled={isReplayActive}
                       className={`px-2 py-1 rounded-lg text-[10px] font-bold uppercase transition-all duration-200 disabled:opacity-50 ${
                         timeframe === tf
-                          ? "bg-white dark:bg-zinc-850 text-indigo-650 dark:text-white shadow-sm"
+                          ? "bg-white dark:bg-zinc-800 text-indigo-600 dark:text-white shadow-sm"
                           : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300"
                       }`}
                     >
@@ -312,14 +316,14 @@ export default function ChartsPreview() {
                 <div className="h-4 w-px bg-zinc-200 dark:bg-zinc-800" />
 
                 {/* Chart type selection */}
-                <div className="flex bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-850 p-0.5 rounded-xl">
+                <div className="flex bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-800 p-0.5 rounded-xl">
                   {(["candle", "line", "area"] as const).map((type) => (
                     <button
                       key={type}
                       onClick={() => setChartType(type)}
                       className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase transition-all duration-200 ${
                         chartType === type
-                          ? "bg-white dark:bg-zinc-850 text-indigo-650 dark:text-white shadow-sm"
+                          ? "bg-white dark:bg-zinc-800 text-indigo-600 dark:text-white shadow-sm"
                           : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-300"
                       }`}
                     >
@@ -384,18 +388,18 @@ export default function ChartsPreview() {
 
             {/* Combined canvas chart & drawing overlays */}
             <div className="relative border border-zinc-200/50 dark:border-zinc-800/40 bg-zinc-500/[0.02] dark:bg-black/30 rounded-2xl overflow-hidden flex flex-col items-stretch">
-              
+
               {/* Spinner loader during data fetches */}
               {isLoading && (
-                <div className="absolute inset-0 bg-background/50 dark:bg-[#030712]/50 backdrop-blur-xs flex items-center justify-center z-40">
-                  <span className="w-8 h-8 border-3 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                <div className="absolute inset-0 bg-background/50 dark:bg-[#030712]/50 backdrop-blur-sm flex items-center justify-center z-40">
+                  <span className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
                 </div>
               )}
 
               {/* Top main prices graph */}
               <div className="h-[240px] w-full relative">
-                <ChartCanvas candles={activeCandlesToRender} />
-                
+                <ChartCanvas candles={activeCandlesToRender} theme={theme} />
+
                 {/* SVG drawings overlay */}
                 <DrawingLayer />
               </div>
@@ -403,7 +407,7 @@ export default function ChartsPreview() {
               {/* Bottom oscillator sub-panel */}
               {showRSI && (
                 <div className="h-[80px] w-full border-t border-zinc-200 dark:border-zinc-800/80 bg-zinc-500/[0.01]">
-                  <RsiPanel candles={activeCandlesToRender} />
+                  <RsiPanel candles={activeCandlesToRender} theme={theme} />
                 </div>
               )}
 
@@ -422,14 +426,22 @@ export default function ChartsPreview() {
               <button
                 onClick={() => setOrderType("buy")}
                 disabled={isReplayActive}
-                className="py-2 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed bg-emerald-500 text-white shadow-md shadow-emerald-500/10"
+                className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  orderType === "buy"
+                    ? "bg-emerald-500 text-white shadow-md shadow-emerald-500/10"
+                    : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800"
+                }`}
               >
                 BUY
               </button>
               <button
                 onClick={() => setOrderType("sell")}
                 disabled={isReplayActive}
-                className="py-2 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed bg-rose-500 text-white shadow-md"
+                className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  orderType === "sell"
+                    ? "bg-rose-500 text-white shadow-md shadow-rose-500/10"
+                    : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800"
+                }`}
               >
                 SELL
               </button>
@@ -443,9 +455,9 @@ export default function ChartsPreview() {
                 </label>
                 <select
                   value={orderClass}
-                  onChange={(e) => setOrderClass(e.target.value as any)}
+                  onChange={(e) => setOrderClass(e.target.value as "MARKET" | "LIMIT" | "STOP_LOSS")}
                   disabled={isReplayActive}
-                  className="w-full bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-850 px-3 py-2.5 rounded-xl text-xs font-semibold focus:outline-none disabled:opacity-50"
+                  className="w-full bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-800 px-3 py-2.5 rounded-xl text-xs font-semibold focus:outline-none disabled:opacity-50"
                 >
                   <option value="MARKET">Market Order</option>
                   <option value="LIMIT">Limit Order</option>
@@ -465,7 +477,7 @@ export default function ChartsPreview() {
                     value={triggerPrice}
                     onChange={(e) => setTriggerPrice(Number(e.target.value))}
                     disabled={isReplayActive}
-                    className="w-full bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-850 px-3 py-2.5 rounded-xl text-xs font-mono font-semibold focus:outline-none disabled:opacity-50"
+                    className="w-full bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-800 px-3 py-2.5 rounded-xl text-xs font-mono font-semibold focus:outline-none disabled:opacity-50"
                   />
                 </div>
               )}
@@ -479,7 +491,7 @@ export default function ChartsPreview() {
                   value={quantity}
                   onChange={(e) => setQuantity(Number(e.target.value))}
                   disabled={isReplayActive}
-                  className="w-full bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-850 px-3 py-2.5 rounded-xl text-xs font-mono font-semibold focus:outline-none disabled:opacity-50"
+                  className="w-full bg-zinc-100 dark:bg-black/35 border border-zinc-200 dark:border-zinc-800 px-3 py-2.5 rounded-xl text-xs font-mono font-semibold focus:outline-none disabled:opacity-50"
                 />
               </div>
 
@@ -493,7 +505,7 @@ export default function ChartsPreview() {
                 </div>
                 <div className="flex items-center justify-between text-[9px] text-zinc-400 uppercase tracking-wider">
                   <span>Estimated Value</span>
-                  <span className="font-mono text-zinc-750 dark:text-zinc-200 font-bold">
+                  <span className="font-mono text-zinc-700 dark:text-zinc-200 font-bold">
                     {activeAssetSymbol}
                     {(quantity * (orderClass === "MARKET" ? activeCandlePrice : triggerPrice)).toLocaleString("en-US", { minimumFractionDigits: 2 })}
                   </span>
